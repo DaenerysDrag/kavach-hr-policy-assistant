@@ -1,0 +1,18 @@
+# Secrets - never commit
+.env
+.streamlit/secrets.toml
+credentials/
+service_account*.json
+
+# Runtime logs (may contain employee messages)
+logs/
+
+# Local environment
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Assignment brief / original zip (not part of the app)
+HR_Policy_Assistant_Assignment_Brief*.pdf
+Kavach_Assignment_Attachments*.zip

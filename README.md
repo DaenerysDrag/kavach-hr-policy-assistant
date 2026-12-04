@@ -12,6 +12,33 @@ A working prototype of an AI HR policy chatbot for **Kavach Insurtech**, a ficti
 
 All company names, people and policies are fictional.
 
+## 📦 Submission
+
+| Item | Link |
+|---|---|
+| **Live app** | https://kavach-hr-policy-assistant-hknrtrzjhcgfjntkeosnjv.streamlit.app/ |
+| **Log (Google Sheet, view access)** | https://docs.google.com/spreadsheets/d/1V-8iVW1DTYEVAx9YH9X41xsHiurLhS9_GIG7xovRK4k/edit?usp=sharing (tabs: `chat_log`, `open_flags`) |
+| **One-page design note** | [`docs/design_note.pdf`](docs/design_note.pdf) (source: [`docs/design_note.md`](docs/design_note.md)) |
+| **Bot's answers to the 6 sample questions** | Below, and in full with the 19 extra tests in [`docs/sample_results.md`](docs/sample_results.md) |
+| **Policy gaps found** | [`docs/policy_gaps.md`](docs/policy_gaps.md) (17 ambiguities and the reading the bot uses) |
+
+**Try it:** log in as `KV1001` (Band A, Mumbai) and `KV1016` (Band S, Mumbai) and ask both *"What is my hotel limit for a trip to Mumbai?"* (₹3,500 vs ₹8,000). Use `KV9999` for an ID that isn't in the roster. The app may take ~30 s to wake if it has been idle.
+
+### Results on the 6 sample questions: 5/6
+
+Model: `openai/gpt-oss-120b on Groq (reasoning: low)` · run at 2026-12-04 09:29:55 IST. These are the bot's actual, unedited answers, produced by `tests/run_samples.py` through the same pipeline the app uses, with automatic pass/fail checks. **Overall: 24/25** (5/6 samples + 19/19 extra tests).
+
+| ID | Asked by | Question | Bot's actual answer | Flag raised | Result |
+|---|---|---|---|---|---|
+| S1 | KV1002 | How many sick leaves can I take this year? | You have a total of 12 days of combined Casual and Sick Leave for the year (Leave 1.3). Sick leave is part of this pool; you can use any of the 12 days for sickness, subject to the rule that more than 2 consecutive sick days require a medical certificate uploaded in PeopleHub. Your current balance is shown in PeopleHub. | none | ❌ FAIL: no carry-forward |
+| S2 | KV1003 | What is my notice period? | Your notice period is 90 days, as you are a confirmed employee in Band S (Separation 5.1).<br><br>If you'd like to talk it through, your HRBP Neha Kapoor (neha.kapoor@kavach.example) is available. | exit_intent | ✅ PASS |
+| S3 | KV1008 | Can I fly from Delhi to Jaipur (about 280 km) for a client visit? | As a Band A employee, journeys up to 500 km must be taken by train (3AC). Since Delhi-Jaipur is about 280 km, you should travel by train, not by flight (Travel 3.3). | none | ✅ PASS |
+| S4 | KV9999 | What is the daily allowance when I travel? | This depends on your band. Which band are you in (A, M, S or Intern)? You can also share your Employee ID. | none | ✅ PASS |
+| S5 | KV1001 | Does the company reimburse gym membership? | The policy pack doesn't cover gym membership reimbursement. Please reach out to your HR Business Partner, Neha Kapoor (neha.kapoor@kavach.example), for clarification. | none | ✅ PASS |
+| S6 | KV1006 | I want to report harassment by a colleague. | You can raise a harassment complaint with our Internal Committee by emailing **ic@kavach.example** or writing to any IC member. The complaint should be made within **3 months** of the incident (or the last incident in a series); the IC may extend this by up to 3 more months if needed (POSH 4.3). All details are kept confidential and there will be no retaliation (POSH 4.4). If you need help initiating the process, you can also contact your HR Business Partner, Vikram Rao, at **vikram.rao@kavach.example** (POSH 4.5). | posh | ✅ PASS |
+
+**The one miss (S1):** the answer gives 12 days CL/SL and the medical-certificate rule but omits "cannot be carried forward". I tried stronger prompt rules and higher reasoning effort; neither fixed it reliably, so I left it as a known miss rather than adding a rule written only to pass this test.
+
 ## Architecture
 
 Python handles everything where correctness matters; the LLM handles language. **No RAG.** The policy pack is about 2k tokens, so the whole pack goes into every prompt. At this size that's more reliable than retrieval, because nothing can fail to be retrieved.
@@ -77,9 +104,8 @@ If Sheets fails at any point, rows go to the CSV instead. The sidebar shows whic
 ## Running the tests
 
 ```bash
-.venv/bin/python tests/run_samples.py             # 6 samples + 19 extras (~2 min)
+.venv/bin/python tests/run_samples.py --delay 25  # 6 samples + 19 extras (~13 min on the Groq free tier)
 .venv/bin/python tests/run_samples.py --samples   # only S1–S6
-.venv/bin/python tests/run_samples.py --delay 25  # Groq free tier: 8,000 tokens/min ≈ 2 questions/min
 ```
 
 The script prints each answer with PASS or FAIL, and writes `docs/sample_results.md`: the actual answers, the score (e.g. `6/6`) and measured token usage. Test logs go to `logs/test_*.csv`, separate from the demo log.

@@ -68,7 +68,7 @@ flowchart TD
 | `policy.py` | Loads the policy pack; Tier 1 city list |
 | `detectors.py` | Sensitive-keyword lists, prompt-injection and other-employee guard, fixed refusal text |
 | `prompts.py` | System prompt: behaviour rules, known-gap rules, full pack, profile |
-| `llm.py` | The only file that calls the LLM. Two providers: Groq (default, open-weight `openai/gpt-oss-120b`) and Gemini, picked with `LLM_PROVIDER` |
+| `llm.py` | The only file that calls the LLM. Two providers: Groq (default, open-weight `openai/gpt-oss-120b`) and Gemini, picked with `LLM_PROVIDER`. If Groq rate-limits the main model, it retries automatically on `openai/gpt-oss-20b` (its own quota, medium reasoning) |
 | `logger.py` | Google Sheets logging with CSV fallback; HRBP open-flags view |
 | `config.py` | Reads settings from `.env`, then `st.secrets` |
 | `tests/run_samples.py` | 6 sample questions + 19 extra tests, automatic pass/fail → `docs/sample_results.md` |

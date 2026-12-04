@@ -30,6 +30,12 @@ THINKING_LEVEL = get_setting("GEMINI_THINKING_LEVEL", "low")  # low = faster/che
 
 GROQ_MODEL = get_setting("GROQ_MODEL") or "openai/gpt-oss-120b"
 GROQ_REASONING_EFFORT = get_setting("GROQ_REASONING_EFFORT", "low")  # gpt-oss: low|medium|high
+# Groq limits are per model (free tier: 8,000 tokens/min, 200,000 tokens/day each).
+# When the main model is rate-limited, the retry goes to this model instead.
+GROQ_FALLBACK_MODEL = get_setting("GROQ_FALLBACK_MODEL") or "openai/gpt-oss-20b"
+# The smaller fallback model needs more reasoning to stay accurate: in testing,
+# gpt-oss-20b at "low" asked for a city already given; at "medium" it was correct.
+GROQ_FALLBACK_REASONING_EFFORT = get_setting("GROQ_FALLBACK_REASONING_EFFORT", "medium")
 
 # JSON schema the model must follow. Gemini enforces this server-side.
 RESPONSE_SCHEMA = {
@@ -70,11 +76,15 @@ def _get_groq_client():
             raise RuntimeError("GROQ_API_KEY is not set (.env or st.secrets).")
         # max_retries: the SDK backs off and honours Groq's retry-after on 429s,
         # which matters on the free tier (8,000 tokens/minute).
-        _groq_client = Groq(api_key=api_key, max_retries=4)
+        _groq_client = Groq(api_key=api_key, max_retries=2)
     return _groq_client
 
 
-def _call_groq(system_prompt: str, history: list, user_message: str):
+def _is_rate_limit(error: Exception) -> bool:
+    return getattr(error, "status_code", None) == 429 or "rate_limit" in str(error).lower()
+
+
+def _call_groq(system_prompt: str, history: list, user_message: str, model: str = None):
     """Send one request to Groq (OpenAI-compatible chat API).
     Returns (raw_text, usage_dict) - same shape as _call_gemini."""
     messages = [{"role": "system", "content": system_prompt}]
@@ -83,8 +93,9 @@ def _call_groq(system_prompt: str, history: list, user_message: str):
         messages.append({"role": role, "content": msg["content"]})
     messages.append({"role": "user", "content": user_message})
 
+    model = model or GROQ_MODEL
     kwargs = dict(
-        model=GROQ_MODEL,
+        model=model,
         messages=messages,
         temperature=0,
         # Strict structured output: Groq enforces the schema server-side.
@@ -97,8 +108,10 @@ def _call_groq(system_prompt: str, history: list, user_message: str):
             },
         },
     )
-    if GROQ_MODEL.startswith("openai/gpt-oss"):
-        kwargs["reasoning_effort"] = GROQ_REASONING_EFFORT
+    if model.startswith("openai/gpt-oss"):
+        kwargs["reasoning_effort"] = (GROQ_FALLBACK_REASONING_EFFORT
+                                      if model == GROQ_FALLBACK_MODEL and model != GROQ_MODEL
+                                      else GROQ_REASONING_EFFORT)
 
     response = _get_groq_client().chat.completions.create(**kwargs)
     u = response.usage
@@ -185,19 +198,31 @@ def ask_llm(system_prompt: str, history: list, user_message: str,
     total_usage = {"input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0}
     last_error = None
 
+    use_fallback = False
     for attempt in range(2):  # first try + one retry
         try:
-            call = _call_gemini if PROVIDER == "gemini" else _call_groq
-            raw_text, usage = call(system_prompt, history, user_message)
+            if PROVIDER == "gemini":
+                model_used = MODEL
+                raw_text, usage = _call_gemini(system_prompt, history, user_message)
+            else:
+                model_used = GROQ_FALLBACK_MODEL if use_fallback else GROQ_MODEL
+                raw_text, usage = _call_groq(system_prompt, history, user_message, model_used)
             for key in total_usage:
                 total_usage[key] += usage[key]
             data = _validate(json.loads(raw_text))
             data["usage"] = total_usage
             data["error"] = False
+            data["model"] = model_used
             return data
         except Exception as e:  # API error, rate limit, bad JSON, failed validation
             last_error = e
             print(f"[llm] attempt {attempt + 1} failed: {e}")
+            # Rate-limited on the main Groq model -> retry on the fallback model,
+            # which has its own separate quota.
+            if PROVIDER != "gemini" and _is_rate_limit(e) and GROQ_FALLBACK_MODEL != GROQ_MODEL:
+                use_fallback = True
+                print(f"[llm] rate limit on {GROQ_MODEL}; retrying on {GROQ_FALLBACK_MODEL}")
+                continue
             time.sleep(2)  # small pause helps with brief rate-limit spikes
 
     result = fallback_answer(contact_line)

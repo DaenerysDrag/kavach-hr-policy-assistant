@@ -34,7 +34,7 @@ Python checks that the required contact is in the reply, and every flag is writt
 - **Fine-tuning and a multi-agent setup:** not needed at this size.
 
 **4. What breaks first with 3,000 users on day one:**
-1. **The LLM free tier.** Groq's free tier allows 8,000 tokens/min and each question uses ~3.8k, so about 2 questions per minute for the whole company; beyond that come 429s, then fallback answers. Provider outages are real too: Gemini returned 503/504 for hours during this build. *Fix:* paid tier, a queue with backoff, and automatic failover between the two providers `llm.py` already supports.
+1. **The LLM free tier.** Groq's free tier allows 8,000 tokens/min and each question uses ~3.8k, so about 2 questions per minute for the whole company; beyond that come 429s, then fallback answers. Provider outages are real too: Gemini returned 503/504 for hours during this build. This happened during testing: the 200k-tokens/day limit ran out. *Built:* on a 429, `llm.py` now retries on `gpt-oss-20b` (separate quota, run at medium reasoning because at low it asked for a city it had been given). *Next:* paid tier, a queue with backoff, and failover to Gemini.
 2. **Google Sheets write quota** (~60 writes/min per user) and a growing sheet. *Fix:* Postgres/BigQuery for the log, with a Sheet or Looker view for HRBPs.
 3. **No real authentication**, so anyone can read anyone's personalised answers. *Fix:* SSO (Google/Azure AD), with the profile taken from the HRMS instead of a CSV.
 4. **Alerts aren't pushed.** URGENT flags wait in a sheet. *Fix:* email or Slack the HRBP on URGENT/HIGH, with an SLA.
